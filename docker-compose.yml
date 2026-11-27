@@ -1,0 +1,145 @@
+services:
+  postgres:
+    image: postgres:13
+    environment:
+      - POSTGRES_USER=airflow
+      - POSTGRES_PASSWORD=airflow
+      - POSTGRES_DB=airflow
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  airflow-init:
+    build:
+      context: .
+      dockerfile: Dockerfile.airflow
+    command: >
+      bash -c "
+        airflow db migrate &&
+        (airflow connections delete mlflow_default || true) &&
+        airflow connections add mlflow_default --conn-type http --conn-host http://mlflow:5000 &&
+        (airflow users create --username admin --firstname Admin --lastname User --role Admin --email admin@example.com --password admin || true)
+      "
+    environment: &airflow-environment
+      - AIRFLOW__CORE__EXECUTOR=LocalExecutor
+      - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow@postgres/airflow
+      - AIRFLOW__CORE__DAGS_FOLDER=/opt/airflow/dags
+      - AIRFLOW__CORE__LOAD_EXAMPLES=false
+      - AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION=true
+      - AIRFLOW__CORE__PARALLELISM=32
+      - AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG=16
+      - AIRFLOW_CONN_KAGGLE_DEFAULT=kaggle://${KAGGLE_USERNAME:-}:${KAGGLE_KEY:-}@
+      - KAGGLE_CONFIG_DIR=/home/airflow/.kaggle
+      - KAGGLE_USERNAME=${KAGGLE_USERNAME:-}
+      - KAGGLE_KEY=${KAGGLE_KEY:-}
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
+      - DATASET_CONFIG_PATH=/opt/airflow/config/dataset_configs.json
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  airflow-webserver:
+    build:
+      context: .
+      dockerfile: Dockerfile.airflow
+    command: airflow webserver
+    environment: *airflow-environment
+    volumes: &airflow-volumes
+      - ./lab1_titanic/dags:/opt/airflow/dags/lab1
+      - ./lab1_titanic/scripts:/opt/airflow/scripts/lab1
+      - ./lab2_model_comparison/dags:/opt/airflow/dags/lab2
+      - ./lab2_model_comparison/scripts:/opt/airflow/scripts/lab2
+      - ./lab3_dynamic_pipeline/dags:/opt/airflow/dags/lab3
+      - ./lab3_dynamic_pipeline/scripts:/opt/airflow/scripts/lab3
+      - ./lab3_dynamic_pipeline/config:/opt/airflow/config
+      - ./lab4_end_to_end_mlops/dags:/opt/airflow/dags/lab4
+      - ./lab4_end_to_end_mlops/scripts:/opt/airflow/scripts/lab4
+      - ./.kaggle:/home/airflow/.kaggle:ro
+      - airflow_tmp:/tmp
+      - mlflow_data:/mlflow
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  airflow-scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile.airflow
+    command: airflow scheduler
+    environment: *airflow-environment
+    volumes: *airflow-volumes
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+      airflow-webserver:
+        condition: service_healthy
+    restart: unless-stopped
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.8.1
+    command: mlflow server --host 0.0.0.0 --backend-store-uri sqlite:////mlflow/mlflow.db --default-artifact-root /mlflow/artifacts
+    ports:
+      - "5001:5000"
+    volumes:
+      - mlflow_data:/mlflow
+    restart: unless-stopped
+
+  inference-api:
+    build:
+      context: ./lab4_end_to_end_mlops
+      dockerfile: Dockerfile.api
+    ports:
+      - "8000:8000"
+    environment:
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
+      - MODEL_NAME=titanic-survival-predictor
+    volumes:
+      - mlflow_data:/mlflow
+    depends_on:
+      - mlflow
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./lab4_end_to_end_mlops/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  mlflow_data:
+  airflow_tmp:
+  prometheus_data:
+  grafana_data:

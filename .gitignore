@@ -1,0 +1,55 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Secrets and local configuration
+.env
+.kaggle/
+
+# Airflow
+airflow.cfg
+airflow.db
+logs/
+standalone_admin_password.txt
+webserver_config.py
+
+# MLflow and generated artifacts
+mlruns/
+mlflow.db
+artifacts/
+models/
+*.pkl
+*.pickle
+*.joblib
+*.model
+*.h5
+*.hdf5
+
+# Downloaded and generated data
+*.csv
+*.parquet
+*.db
+
+# Temporary files
+*.log
+*.tmp
+*.temp
+temp/
+tmp/
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*~
