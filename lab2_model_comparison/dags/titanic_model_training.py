@@ -8,6 +8,7 @@ from datetime import timedelta
 import mlflow
 import pandas as pd
 from airflow import DAG
+from airflow.exceptions import AirflowException
 from airflow.operators.python import PythonOperator
 from airflow.utils.dates import days_ago
 from mlflow.tracking import MlflowClient
@@ -24,6 +25,18 @@ from model_trainer import ModelTrainer
 
 MODEL_NAMES = ["logistic_regression", "random_forest", "svm", "xgboost"]
 REGISTERED_MODEL_NAME = "titanic-survival-predictor"
+
+
+class CreateRegisteredModelIfNotExistsOperator(CreateRegisteredModelOperator):
+    def execute(self, context):
+        try:
+            return super().execute(context)
+        except AirflowException as exc:
+            message = str(exc).lower()
+            if "already exists" not in message and "resource_already_exists" not in message:
+                raise
+            logging.info("Registered model %s already exists", self.name)
+            return {"name": self.name, "status": "already_exists"}
 
 
 def configure_mlflow():
@@ -175,7 +188,7 @@ with DAG(
     select_task = PythonOperator(
         task_id="select_best_model", python_callable=select_best_model, provide_context=True
     )
-    create_registered_model_task = CreateRegisteredModelOperator(
+    create_registered_model_task = CreateRegisteredModelIfNotExistsOperator(
         task_id="create_registered_model",
         name=REGISTERED_MODEL_NAME,
         tags=[{"key": "dataset", "value": "titanic"}],

@@ -35,6 +35,28 @@ class TaskDetector:
         }
         return metrics_map.get(task_type, ["accuracy"])
 
+    def get_problem_type(self, detected_task: str) -> str:
+        """Базовый тип задачи для выбора моделей AutoML."""
+        return "regression" if detected_task == "regression" else "classification"
+
+    def get_evaluation_metric(self, detected_task: str, configured_metric: str) -> str:
+        """Сохраняет подходящую метрику либо выбирает метрику для найденного типа задачи."""
+        if configured_metric in self.get_appropriate_metrics(detected_task):
+            return configured_metric
+        default_metrics = {
+            "binary_classification": "f1",
+            "multiclass_classification": "f1_macro",
+            "regression": "rmse",
+        }
+        selected_metric = default_metrics.get(detected_task, "accuracy")
+        logging.warning(
+            "Metric %s is incompatible with %s; using %s",
+            configured_metric,
+            detected_task,
+            selected_metric,
+        )
+        return selected_metric
+
     def validate_task_configuration(self, detected_task: str, configured_task: str) -> bool:
         task_compatibility = {
             "classification": ["binary_classification", "multiclass_classification"],

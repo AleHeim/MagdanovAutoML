@@ -80,16 +80,21 @@ def analyze_and_detect_task(data_path: str, dataset_name: str):
         matches = detector.validate_task_configuration(detected_task, configured_task)
         if not matches:
             logging.warning("Task type mismatch: detected %s, configured %s", detected_task, configured_task)
+        model_problem = detector.get_problem_type(detected_task)
+        evaluation_metric = detector.get_evaluation_metric(detected_task, config["evaluation_metric"])
         appropriate_metrics = detector.get_appropriate_metrics(detected_task)
         mlflow.log_param("detected_task_type", detected_task)
         mlflow.log_param("configured_task_type", configured_task)
+        mlflow.log_param("model_problem", model_problem)
+        mlflow.log_param("configured_evaluation_metric", config["evaluation_metric"])
+        mlflow.log_param("evaluation_metric", evaluation_metric)
         mlflow.log_param("target_column", target_column)
         mlflow.log_param("appropriate_metrics", str(appropriate_metrics))
         mlflow.log_metric("target_unique_values", df[target_column].nunique())
         return {
             "detected_task": detected_task,
-            "model_problem": configured_task,
-            "evaluation_metric": config["evaluation_metric"],
+            "model_problem": model_problem,
+            "evaluation_metric": evaluation_metric,
             "target_column": target_column,
             "metrics": appropriate_metrics,
         }
